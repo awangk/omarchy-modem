@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "id": "awangk.modem",
+  "name": "Cable Modem",
+  "version": "0.1.0",
+  "author": "Anders Wang Kristensen",
+  "license": "MIT",
+  "description": "DOCSIS cable-modem signal health \u2014 SNR, power, and live uncorrectable-error rate \u2014 in the Omarchy bar",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "ModemPanel.qml"
+  },
+  "barWidget": {
+    "displayName": "Cable Modem",
+    "description": "Downstream SNR/power, upstream power, and live uncorrectable codeword rate from a Sagemcom (XMO) DOCSIS modem",
+    "category": "Info",
+    "allowMultiple": true,
+    "defaultSection": "right",
+    "defaults": {
+      "host": "192.168.100.1",
+      "user": "admin",
+      "passwordFile": "~/.config/omarchy/modem-password",
+      "refreshIntervalSec": 30,
+      "openRefreshIntervalSec": 2,
+      "label": "",
+      "snrWarn": 33,
+      "snrCrit": 31,
+      "uncorrRateWarn": 5,
+      "uncorrRateCrit": 50,
+      "dsPowerWarn": 7,
+      "dsPowerCrit": 10,
+      "usPowerWarn": 50,
+      "usPowerCrit": 52,
+      "usPowerFloor": 30,
+      "logFile": ""
+    },
+    "schema": [
+      {
+        "key": "host",
+        "type": "string",
+        "label": "Modem address",
+        "description": "DOCSIS modem management IP, e.g. 192.168.100.1"
+      },
+      {
+        "key": "user",
+        "type": "string",
+        "label": "Login user",
+        "description": "Modem web-UI username (usually admin)"
+      },
+      {
+        "key": "passwordFile",
+        "type": "string",
+        "label": "Password file",
+        "description": "File containing the modem password (chmod 600)"
+      },
+      {
+        "key": "refreshIntervalSec",
+        "type": "int",
+        "label": "Refresh interval (s)"
+      },
+      {
+        "key": "openRefreshIntervalSec",
+        "type": "int",
+        "label": "Refresh interval while panel is open (s)",
+        "description": "Faster polling only while you are looking at the panel"
+      },
+      {
+        "key": "label",
+        "type": "string",
+        "label": "Prefix label",
+        "description": "Optional short name shown before the stats"
+      },
+      {
+        "key": "snrWarn",
+        "type": "int",
+        "label": "SNR warning (dB)",
+        "description": "QAM256 wants >=33 dB; warn at or below this"
+      },
+      {
+        "key": "snrCrit",
+        "type": "int",
+        "label": "SNR critical (dB)",
+        "description": "Demodulation cliff is ~30 dB; critical at or below this"
+      },
+      {
+        "key": "uncorrRateWarn",
+        "type": "int",
+        "label": "Uncorrectable warning (/s)",
+        "description": "Warn when a channel exceeds this many uncorrectable codewords/sec"
+      },
+      {
+        "key": "uncorrRateCrit",
+        "type": "int",
+        "label": "Uncorrectable critical (/s)"
+      },
+      {
+        "key": "dsPowerWarn",
+        "type": "int",
+        "label": "Downstream power warning (\u00b1dBmV)",
+        "description": "Healthy is -7..+7 dBmV; warn beyond this magnitude"
+      },
+      {
+        "key": "dsPowerCrit",
+        "type": "int",
+        "label": "Downstream power critical (\u00b1dBmV)"
+      },
+      {
+        "key": "usPowerWarn",
+        "type": "int",
+        "label": "Upstream power warning (dBmV)",
+        "description": "ATDMA transmit power; warn above this"
+      },
+      {
+        "key": "usPowerCrit",
+        "type": "int",
+        "label": "Upstream power critical (dBmV)"
+      },
+      {
+        "key": "usPowerFloor",
+        "type": "int",
+        "label": "Upstream power floor (dBmV)",
+        "description": "Below this the modem is barely transmitting; critical"
+      },
+      {
+        "key": "logFile",
+        "type": "string",
+        "label": "CSV log file",
+        "description": "Append one row per poll to this file (e.g. ~/.local/state/omarchy/modem-signal.csv). Blank = no logging."
+      }
+    ]
+  }
+}
