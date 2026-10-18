@@ -258,17 +258,44 @@ Panel {
 
   // ---- HTML report ---------------------------------------------------------
   // Runs the bundled report.py over the log to build a self-contained HTML page
-  // (inline-SVG charts, no network) and opens it in the browser. Paths travel
-  // as argv, never interpolated into the script.
-  Process { id: reportProc; running: false; command: [] }
+  // (inline-SVG charts, no network), then hands the open to the bar's detached
+  // launcher. Paths travel as argv, never interpolated into a script.
+  property string reportError: ""
+  property string reportOut: ""
+
+  Process {
+    id: reportProc
+    running: false
+    command: []
+    stderr: StdioCollector { id: reportErr; waitForEnd: true }
+    onExited: function(code) {
+      if (code !== 0) {
+        root.reportError = "report failed: "
+          + (String(reportErr.text || "").trim() || ("exit " + code))
+        return
+      }
+      root.reportError = ""
+      // The open must NOT run inside this Process. `xdg-open` waits on a browser
+      // it had to launch, so a cold browser keeps this Process running for the
+      // browser's entire lifetime: `running` stays true, every later click is a
+      // silent no-op until the shell restarts, and the whole browser hangs off
+      // the shell process. bar.run() is the detached path openWebUi() uses.
+      if (root.bar) root.bar.run("xdg-open " + Model.pyStr(root.reportOut))
+      else root.reportError = "no bar to open the report with: " + root.reportOut
+    }
+  }
 
   function openReport() {
     if (!cfg.logFile) return
+    if (reportProc.running) return          // generation in flight; ignore the re-click
     var script = Model.fileUrlToPath(Qt.resolvedUrl("report.py"))
     var log = Model.expandHome(cfg.logFile, home)
-    var out = Model.expandHome("~/.local/state/omarchy/modem-report.html", home)
-    reportProc.command = ["sh", "-c",
-      'python3 "$1" "$2" "$3" && xdg-open "$3"', "sh", script, log, out]
+    reportOut = Model.expandHome("~/.local/state/omarchy/modem-report.html", home)
+    if (log.charAt(0) === "~" || reportOut.charAt(0) === "~") {
+      reportError = "report path is ~-relative but $HOME is unset"
+      return
+    }
+    reportProc.command = ["python3", script, log, reportOut]
     reportProc.running = true
   }
 
@@ -547,6 +574,19 @@ Panel {
           visible: root.logError !== ""
           textFormat: Text.PlainText
           text: "⚠ " + root.logError
+          wrapMode: Text.WordWrap
+          color: root.bar ? root.bar.urgent : Color.urgent
+          font.family: Style.font.family
+          font.pixelSize: Style.font.bodySmall
+        }
+
+        // Same for a failed report build: the button is one click with no other
+        // feedback, so a python or path error has to land somewhere visible.
+        Text {
+          width: parent.width
+          visible: root.reportError !== ""
+          textFormat: Text.PlainText
+          text: "⚠ " + root.reportError
           wrapMode: Text.WordWrap
           color: root.bar ? root.bar.urgent : Color.urgent
           font.family: Style.font.family
