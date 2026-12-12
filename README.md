@@ -27,27 +27,35 @@ climbing since the last modem reboot.
 
 ## What it talks to
 
-Sagemcom modems speaking the XMO JSON API at `http://<host>/cgi/json-req` —
-tested against the **FAST3890V3** (TDC/YouSee, Denmark). Other Sagemcom DOCSIS
-models using the same `2.0/gui` interface should work. The widget authenticates
-with the modem's web-UI credentials (SHA-512 digest, two-phase login) and reads:
+Sagemcom DOCSIS modems, over either of two APIs, detected on every poll:
 
-- `Device/Docsis/CableModem/Status`
-- `Device/Docsis/CableModem/Downstreams`
-- `Device/Docsis/CableModem/Upstreams`
-- `Device/DeviceInfo/UpTime`
+- **REST** (`http://<host>/api/v1/…`) — tested against the **F@st 3896**
+  (Hiper, Denmark). Login is `login-params` (salt + nonce cookies), then an
+  auth key of SHA-512 over a SHA-512-crypt of the password. Reads
+  `docsis-info/connection`, `docsis-info/network_parameters` and `deviceInfo`,
+  then logs out. In router mode the 3896 answers on its LAN address
+  (`192.168.0.1`), not `192.168.100.1`.
+- **XMO** (`http://<host>/cgi/json-req`) — tested against the **FAST3890V3**
+  (TDC/YouSee, Denmark), used when the REST login endpoint is absent. Reads
+  `Device/Docsis/CableModem/{Status,Downstreams,Upstreams}` and
+  `Device/DeviceInfo/UpTime`.
+
+The REST probe (`login-params`) is not a login attempt, so detection never
+counts toward the modem's failed-login lockout. The 3896 reports no lock flag:
+a downstream channel without an SNR is shown as unlocked.
 
 It only ever *reads*. It never changes modem configuration.
 
 ## Requirements
 
 - Omarchy 4.x
-- A Sagemcom XMO cable modem reachable on the management IP (usually
-  `192.168.100.1`)
+- A Sagemcom cable modem (F@st 3896 REST or F@st 3890 XMO) reachable over
+  HTTP — `192.168.0.1` for a 3896 in router mode, `192.168.100.1` for a 3890
 - `python3` (the fetch uses only its standard library)
 
-> **Reaching the modem.** A DOCSIS modem's management address is almost always
-> `192.168.100.1`. If your router's LAN is also `192.168.100.0/24`, the modem is
+> **Reaching the modem.** A DOCSIS modem's management address is usually
+> `192.168.100.1` (the F@st 3896 in router mode uses its LAN address,
+> `192.168.0.1`, instead; on `192.168.100.1` it only serves HTTPS). If your router's LAN is also `192.168.100.0/24`, the modem is
 > shadowed and unreachable — renumber the LAN to any other subnet first.
 
 ## Privileges
@@ -82,8 +90,9 @@ plugin installs disabled so you can read it first.
    ```
 
 2. Set `host` (and `user`, if not `admin`) on the widget in
-   `~/.config/omarchy/shell.json`. Defaults suit a typical modem at
-   `192.168.100.1` with user `admin`.
+   `~/.config/omarchy/shell.json`. Defaults suit a F@st 3890 at
+   `192.168.100.1` with user `admin`; a F@st 3896 in router mode needs
+   `"host": "192.168.0.1"`.
 
 ### Interacting
 

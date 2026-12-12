@@ -3,10 +3,9 @@
 // label/tooltip/panel rendering. Kept out of the QML so the rules are readable
 // on their own and can be exercised with plain node (see test/model-test.js).
 //
-// The modem is a Sagemcom (FAST3890V3 and relatives) speaking the XMO JSON API
-// at http://<host>/cgi/json-req. Unlike a stateless GraphQL POST, XMO auth is
-// two-phase: logIn returns a session-id and nonce, then every request carries a
-// SHA-512 digest chain over them. That whole exchange runs in the python fetch
+// The modem is a Sagemcom: either a F@st 3896 (RDK-B REST API under /api/v1)
+// or a FAST3890V3 and relatives (XMO JSON API at /cgi/json-req). Both use a
+// nonce + SHA-512 digest login. The whole exchange runs in the python fetch
 // script this file emits; the QML just runs it and hands the JSON back here.
 
 // Nerd Font glyphs as surrogate pairs so the source stays ASCII and does not
@@ -32,13 +31,21 @@ function pyStr(value) {
 //   90  password file missing / unreadable / empty
 //   91  modem rejected the credentials (auth error)  -> caller must STOP polling
 //    7  modem unreachable (connection/timeout)
+//
+// Two modem APIs are supported, detected per poll:
+//  - REST (F@st 3896 and other RDK-B "restgui" Sagemcoms): POST
+//    /api/v1/login-params sets salt+nonce cookies; the login auth_key is
+//    sha512(sha512(user:nonce:sha512crypt(pw,salt)[3:]) + ":0:" + cnonce).
+//    Probing login-params is not a login attempt, so it cannot lock the account.
+//  - XMO (F@st 3890 V3): /cgi/json-req, used when login-params is a 404.
+// Both paths emit the same XMO-shaped JSON, so normalize() needs no branches.
 function fetchScript(host, user, passwordFile, timeoutSec) {
   var to = Math.max(2, timeoutSec | 0)
   // Assembled line-by-line to stay legible; every runtime value is embedded as
   // a python literal via pyStr().
   return [
-    "import hashlib,json,random,urllib.request,urllib.parse,sys",
-    "HOST=" + pyStr(host) + ";USER=" + pyStr(user) + ";PWFILE=" + pyStr(passwordFile),
+    "import hashlib,json,random,re,http.client,urllib.request,urllib.parse,sys",
+    "HOST=" + pyStr(host) + ";USER=" + pyStr(user) + ";PWFILE=" + pyStr(passwordFile) + ";TO=" + to,
     "def H(s):return hashlib.sha512(s.encode()).hexdigest()",
     "try:",
     "  pw=open(PWFILE).read().strip()",
@@ -46,6 +53,80 @@ function fetchScript(host, user, passwordFile, timeoutSec) {
     "  sys.stderr.write('no-password');sys.exit(90)",
     "if not pw:",
     "  sys.stderr.write('empty-password');sys.exit(90)",
+    // ---- REST (F@st 3896) ----
+    "B64='./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'",
+    "def crypt6(pw,spec):",
+    "  p=spec.split('$');rounds=5000;custom=False;salt=spec",
+    "  if len(p)>1:",
+    "    if p[2].startswith('rounds='):rounds=max(1000,min(999999999,int(p[2][7:])));custom=True;salt=p[3]",
+    "    else:salt=p[2]",
+    "  P=pw.encode();S=salt[:16].encode();D=lambda b:hashlib.sha512(b).digest();n=len(P)",
+    "  b=D(P+S+P);a=P+S+(b*(n//64+1))[:n];i=n",
+    "  while i:a+=b if i&1 else P;i>>=1",
+    "  a=D(a);pp=(D(P*n)*(n//64+1))[:n];ss=(D(S*(16+a[0]))*(len(S)//64+1))[:len(S)];c=a",
+    "  for i in range(rounds):",
+    "    x=pp if i&1 else c",
+    "    if i%3:x+=ss",
+    "    if i%7:x+=pp",
+    "    c=D(x+(c if i&1 else pp))",
+    "  o=''",
+    "  for i,j,k in [(0,21,42),(22,43,1),(44,2,23),(3,24,45),(25,46,4),(47,5,26),(6,27,48),(28,49,7),(50,8,29),(9,30,51),(31,52,10),(53,11,32),(12,33,54),(34,55,13),(56,14,35),(15,36,57),(37,58,16),(59,17,38),(18,39,60),(40,61,19),(62,20,41)]:",
+    "    v=(c[i]<<16)|(c[j]<<8)|c[k]",
+    "    for _ in range(4):o+=B64[v&63];v>>=6",
+    "  v=c[63];o+=B64[v&63]+B64[(v>>6)&63]",
+    "  return ('$6$rounds=%d$'%rounds if custom else '$6$')+S.decode()+'$'+o",
+    "CK={}",
+    "def rq(method,path,form=None):",
+    "  body=urllib.parse.urlencode(form).encode() if form is not None else None",
+    "  h={'Accept':'application/json'}",
+    "  if body is not None:h['Content-Type']='application/x-www-form-urlencoded'",
+    "  if CK:h['Cookie']='; '.join('%s=%s'%kv for kv in CK.items())",
+    "  if '__Host-csrf_token' in CK:h['X-CSRF-Token']=CK['__Host-csrf_token']",
+    "  c=http.client.HTTPConnection(HOST,80,timeout=TO)",
+    "  try:",
+    "    c.request(method,path,body=body,headers=h);r=c.getresponse();d=r.read()",
+    "    for k,v in r.getheaders():",
+    "      if k.lower()=='set-cookie':n,_,rest=v.partition('=');CK[n.strip()]=rest.split(';')[0].strip()",
+    "  finally:",
+    "    c.close()",
+    "  try:js=json.loads(d.decode('utf-8','replace')) if d.strip() else None",
+    "  except ValueError:js=None",
+    "  return r.status,js",
+    "def num(s):",
+    "  m=re.search(r'-?\\d+(?:\\.\\d+)?',str(s if s is not None else ''))",
+    "  return float(m.group(0)) if m else None",
+    "def hz(s):",
+    "  v=num(s);u=str(s).lower()",
+    "  return None if v is None else v*(1e9 if 'ghz' in u else 1e6 if 'mhz' in u else 1e3 if 'khz' in u else 1)",
+    "def first(js):",
+    "  return (js[0] if isinstance(js,list) and js else js) if js else {}",
+    "def rest():",
+    "  st,_=rq('POST','/api/v1/login-params',{'login':USER})",
+    "  if st==404 or 'salt' not in CK:return False",
+    "  salt=urllib.parse.unquote(CK['salt']);nonce=urllib.parse.unquote(CK.get('nonce',''))",
+    "  xn=H('%s:%s:%s'%(USER,nonce,crypt6(pw,salt)[3:]))",
+    "  cn=str(random.randint(0,10**19-1)).zfill(19)",
+    "  st,js=rq('POST','/api/v1/login',{'login':USER,'auth_key':H(xn+':0:'+cn),'cnonce':cn})",
+    "  if st>=300:sys.stderr.write('auth: HTTP %s %s'%(st,json.dumps(js)[:200]));sys.exit(91)",
+    "  try:",
+    "    g=lambda p:first(rq('GET',p)[1])",
+    "    conn=g('/api/v1/docsis-info/connection');net=g('/api/v1/docsis-info/network_parameters');dev=g('/api/v1/deviceInfo')",
+    "  finally:",
+    "    try:rq('POST','/api/v1/logout',{})",
+    "    except Exception:pass",
+    "  down=[]",
+    "  for c in conn.get('Downstreams') or []:",
+    "    snr=num(c.get('SNR'))",
+    // The 3896 lists no lock flag: a channel without an SNR is treated as unlocked.
+    "    down.append({'ChannelID':c.get('ChannelID'),'Frequency':hz(c.get('Frequency')),'PowerLevel':num(c.get('PowerLevel')),'SNR':snr,'CorrectableCodewords':c.get('CorrectableCodewords'),'UncorrectableCodewords':c.get('UncorrectableCodewords'),'Modulation':c.get('Modulation',''),'LockStatus':bool(snr)})",
+    "  up=[{'ChannelID':c.get('ChannelID'),'Frequency':hz(c.get('Frequency')),'PowerLevel':num(c.get('PowerLevel')),'Modulation':c.get('Modulation','')} for c in conn.get('Upstreams') or []]",
+    "  sys.stdout.write(json.dumps({'ok':True,'api':'rest','status':net.get('cableModemStatus'),'uptime':dev.get('uptimeSystem'),'down':down,'up':up}))",
+    "  return True",
+    "try:",
+    "  if rest():sys.exit(0)",
+    "except (OSError,http.client.HTTPException) as e:",
+    "  sys.stderr.write('unreachable: %s'%e);sys.exit(7)",
+    // ---- XMO (F@st 3890 V3) ----
     "URL='http://%s/cgi/json-req'%HOST",
     "S={'id':0,'nonce':'','rid':0}",
     "def post(actions):",

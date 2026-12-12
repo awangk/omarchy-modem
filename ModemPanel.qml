@@ -7,7 +7,7 @@ import "Model.js" as Model
 
 // Bar widget plus detail popup for a DOCSIS cable modem: downstream SNR/power,
 // upstream power, and the live uncorrectable-codeword rate, polled over the
-// Sagemcom XMO API. Parsing and formatting live in Model.js; this file is
+// Sagemcom REST (F@st 3896) or XMO (F@st 3890) API. Parsing and formatting live in Model.js; this file is
 // wiring, presentation, and the poll lifecycle.
 //
 // Not called Panel.qml: a local Panel.qml would shadow qs.Ui's own Panel type

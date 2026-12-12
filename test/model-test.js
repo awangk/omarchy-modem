@@ -77,6 +77,20 @@ const fs2 = M.fetchScript('192.168.100.1', 'admin', '/home/x/.config/omarchy/mod
 check('fetchScript embeds host', /HOST="192\.168\.100\.1"/.test(fs2), true)
 check('fetchScript reads pw file, not argv', /open\(PWFILE\)/.test(fs2), true)
 check('fetchScript uses sha512', /sha512/.test(fs2), true)
+check('fetchScript probes REST before XMO',
+  fs2.indexOf('/api/v1/login-params') >= 0 && fs2.indexOf('/api/v1/login-params') < fs2.indexOf('/cgi/json-req'), true)
+
+// --- REST (F@st 3896) payload: the fetch script emits XMO field names, but
+// numbers parsed out of unit strings and ids/codewords left as strings ---
+const restPayload = { ok: true, api: 'rest', status: 'OPERATIONAL', uptime: '3600',
+  down: [
+    { ChannelID: '1', Frequency: 602e6, PowerLevel: 2.2, SNR: 43.7, CorrectableCodewords: '10', UncorrectableCodewords: '3', Modulation: '256QAM', LockStatus: true },
+    { ChannelID: '33', Frequency: 1.1e9, PowerLevel: -1.5, SNR: null, CorrectableCodewords: '0', UncorrectableCodewords: '0', Modulation: 'OFDM', LockStatus: false }],
+  up: [{ ChannelID: '2', Frequency: 30.8e6, PowerLevel: 44.5, Modulation: '64QAM' }] }
+const rn = M.normalize(restPayload)
+check('rest: string ids/counters become numbers', [rn.down[0].ch, rn.down[0].uncorr, rn.uptimeSec], [1, 3, 3600])
+check('rest: SNR-less channel is unlocked', rn.down[1].lock, false)
+check('rest: worst SNR ignores unlocked', M.worstSnr ? M.worstSnr(rn) : M.summary(rn, null, 0, cfg).worstSnr, 43.7)
 
 // --- CSV logging (cumulative-counter schema) ---
 const HDR = M.logHeader()

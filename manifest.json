@@ -14,7 +14,7 @@
   },
   "barWidget": {
     "displayName": "Cable Modem",
-    "description": "Downstream SNR/power, upstream power, and live uncorrectable codeword rate from a Sagemcom (XMO) DOCSIS modem",
+    "description": "Downstream SNR/power, upstream power, and live uncorrectable codeword rate from a Sagemcom DOCSIS modem (F@st 3896 REST or F@st 3890 XMO)",
     "category": "Info",
     "allowMultiple": true,
     "defaultSection": "right",
@@ -41,7 +41,7 @@
         "key": "host",
         "type": "string",
         "label": "Modem address",
-        "description": "DOCSIS modem management IP, e.g. 192.168.100.1"
+        "description": "Modem address: 192.168.0.1 for a F@st 3896 in router mode, 192.168.100.1 for a F@st 3890"
       },
       {
         "key": "user",
